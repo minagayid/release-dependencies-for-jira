@@ -1,0 +1,3 @@
+node_modules/
+static/release-dependencies/build/
+static/release-dependencies/dist/

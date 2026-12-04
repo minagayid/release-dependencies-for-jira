@@ -1,0 +1,53 @@
+# Release Dependencies for Jira — Forge app
+#
+# Codegeist 2026 entry. Category: Apps for Software Teams.
+# Bonus prize entered: Best apps with Teamwork Graph integration
+# (the app consumes the Teamwork Graph API for cross-product context;
+#  the core release-readiness features work on Jira REST alone).
+#
+# NOTE: `app.id` is assigned by `forge register` / `forge create` and is
+# intentionally absent here. Do not invent one — run `forge register`
+# after cloning (see README.md).
+modules:
+  jira:projectPage:
+    - key: release-dependencies-project-page
+      resource: main
+      resolver:
+        function: resolver
+      title: Release Dependencies
+  jira:issuePanel:
+    - key: release-dependencies-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      title: Release Dependencies
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/release-dependencies/build
+permissions:
+  scopes:
+    # Jira data: projects, versions, issues, issue links, users
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    # Project administration: the sample-data flow creates a version,
+    # which requires the Administer Projects permission. The app token
+    # and the user token both need this scope for that call.
+    - manage:jira-project
+    # Per-site saved state: last selected project/version, pinned releases
+    - storage:app
+    # Teamwork Graph (Preview): cross-product context for blockers.
+    # The app degrades gracefully to Jira-only data when the graph is
+    # unavailable. Installing apps with graph scopes requires
+    # organization-admin permissions on the installing site.
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/07b64ae9-6ba6-469c-abb7-7613bbfccc19

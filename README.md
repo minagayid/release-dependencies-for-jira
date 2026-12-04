@@ -1,0 +1,121 @@
+# Release Dependencies for Jira
+
+A Forge app for **Codegeist 2026** (category: **Apps for Software Teams**;
+bonus prize entered: **Best apps with Teamwork Graph integration**).
+
+Release managers in Jira can see *when* a release ships, but not *what is
+holding it back*. This app answers that question: pick a project and a
+release (version) and it shows a dependency graph built from real Jira
+`Blocks` / `is blocked by` issue links, a computed readiness score, and —
+most importantly — the blockers that live **outside** the release, in other
+projects, owned by other teams. Those are the ones that silently kill
+release dates, because they never appear on the release board.
+
+## What it does
+
+- **Release readiness** — % of in-release issues Done, open blocker count,
+  cross-project blocker count, and a risk rating (LOW / MEDIUM / HIGH).
+  HIGH means an unresolved blocker sits outside the release.
+- **Dependency graph** — an SVG graph of issues and their `Blocks` links,
+  laid out left-to-right (blocker → blocked). Nodes outside the release
+  are shown dashed, so cross-project dependencies are visible, not hidden.
+- **Open blockers table** — every unresolved blocker, what it blocks, its
+  status, and whether it is cross-project.
+- **Who owns the blockers** — via the Teamwork Graph API (Preview), the
+  people context around open blockers. If the graph is unavailable on a
+  site, the panel says so and the rest of the app is unaffected.
+- **Issue panel** — on any Jira issue, a panel showing what it blocks and
+  what blocks it.
+- **Sample release** — on an empty site, one click creates a real version
+  with real linked issues, so the app can be evaluated on real data.
+  Never automatic, always labelled.
+
+## Tech
+
+- **Forge**, Custom UI (React + Vite). Custom UI was chosen over UI Kit
+  because the dependency graph needs free-form SVG rendering that UI Kit
+  cannot express.
+- Backend: Forge resolver functions in `src/index.js`, all Jira reads via
+  `api.asUser()` (the app only sees what the viewer can see).
+- Jira REST: `GET /rest/api/3/project`, versions, `POST /rest/api/3/search/jql`
+  (`fixVersion`, `issuelinks`, `status`, `assignee`), issue links.
+- Teamwork Graph API (Preview) via `requestTeamworkGraph`, best-effort
+  with a Jira-only fallback. Granular scopes `read:graph:issue:jira`,
+  `read:graph:page:confluence`, `read:graph:user:atlassian`.
+- Forge storage (`storage:app`) only remembers the last selected
+  project/version. No data leaves Atlassian Cloud; no third-party APIs.
+
+## Setup (free tier only)
+
+Prerequisites: Node.js 22+, a free
+[Atlassian Cloud Developer License](https://developer.atlassian.com/cloud/)
+(which gives you a free Jira Cloud dev site), and the Forge CLI
+(`npm install -g @forge/cli`).
+
+```bash
+npm install
+forge register          # assigns the app id (do not invent one)
+npm run build           # builds static/release-dependencies into build/
+forge deploy            # deploys to the development environment
+forge install           # pick your dev site; needs site admin
+forge tunnel            # optional: live-reload during development
+```
+
+The exact Teamwork Graph curated-query field names must be confirmed
+against the GraphQL explorer at
+`https://<your-site>.atlassian.net/gateway/api/graphql/twg` (see
+`PLAN.md`, Day 2). `getGraphContext` in `src/index.js` is written to
+fail soft if a field name changes — the app keeps working on Jira data.
+
+## Install link for judges
+
+1. `forge deploy -e production`
+2. Developer console → the app → **Distribution** → Edit → choose
+   **Sharing** (not "Sharing within organization" — judges are outside
+   your organization), fill in the app details, save.
+3. Select **Jira**, copy the installation link, and paste it into the
+   Devpost submission with the setup steps below.
+4. **Before submitting, install from that link on a second, fresh
+   Atlassian site** and verify the app works there. Do not submit a link
+   that has only ever been installed via the CLI.
+5. Do **not** add a `licensing` entry to `manifest.yml` and do not submit
+   the app for Marketplace listing — either disables the installation link.
+
+Notes for judges installing the app:
+
+- You need **site admin** on the Jira site to install.
+- The app asks for Jira read scopes plus Teamwork Graph read scopes.
+  Installing an app with graph scopes requires **organization-admin**
+  permissions. If your test org cannot grant that, the app still works:
+  see "Teamwork Graph fallback" below — but please try with graph
+  scopes first, as that is the submitted configuration.
+- After installing, open any Jira project → **Release Dependencies**
+  in the project sidebar. Pick a project and a version. If the site has
+  no versions yet, use **Load a sample release** to create a real sample
+  version with linked issues.
+- No configuration, API keys, or external services are needed.
+
+## Teamwork Graph fallback
+
+If the Teamwork Graph API is unavailable (for example, the installing
+org cannot grant graph scopes), the "Who owns the blockers" panel shows
+a short notice and everything else works unchanged. The fallback build
+— same code, graph scopes removed from `manifest.yml` — is a
+one-line change, documented in `PLAN.md` (Day 6, contingency).
+
+## Repo layout
+
+```
+manifest.yml                  Forge modules, resources, scopes
+src/index.js                  Resolver: Jira REST + graph + storage + seed
+static/release-dependencies/  Custom UI (React + Vite)
+  src/App.jsx                 Project page: pickers, readiness, graph, tables
+  src/layout.js               Deterministic layered DAG layout (no library)
+  src/api.js                  invoke() wrappers
+  src/styles.css
+```
+
+## License
+
+MIT. Built by Mina Gayid for Codegeist 2026. Not affiliated with
+Atlassian; Jira and Forge are trademarks of Atlassian.
