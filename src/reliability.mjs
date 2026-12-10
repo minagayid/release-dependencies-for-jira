@@ -55,6 +55,7 @@ export async function decodeGraphContext(request, ids) {
       ) ? edges.map(({ node }) => ({ key: node.key, status: node.status?.name || null })) : null;
       return { accountId, visibleItems };
     });
+    if (!owners.some(({ visibleItems }) => Array.isArray(visibleItems))) return unavailable('no-visible-relations');
     return { graphAvailable: true, owners };
   } catch {
     return unavailable('request-failed');
