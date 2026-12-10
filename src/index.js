@@ -13,6 +13,7 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { collectSearchPages, computeReadiness, decodeGraphContext } from './reliability.mjs';
 
 const resolver = new Resolver();
 
@@ -99,21 +100,7 @@ async function jiraPostApp(r, body) {
 
 /** Search issues by JQL, paged. Returns the raw issue objects. */
 async function searchIssues(jql, fields) {
-  const issues = [];
-  let startAt = 0;
-  const maxResults = 100;
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    // The new /search/jql endpoint rejects an explicit startAt: 0
-    // (400 "Invalid request payload"); omit it on the first page.
-    const body = { jql, maxResults, fields };
-    if (startAt > 0) body.startAt = startAt;
-    const page = await jiraPost(R`/rest/api/3/search/jql`, body);
-    issues.push(...(page.issues || []));
-    if (page.isLast || !page.issues || page.issues.length === 0) break;
-    startAt += page.issues.length;
-  }
-  return issues;
+  return collectSearchPages((body) => jiraPost(R`/rest/api/3/search/jql`, body), { jql, fields });
 }
 
 function isDone(issue) {
@@ -215,54 +202,6 @@ async function hydrateOutsideNodes(graph) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Readiness                                                           */
-/*                                                                     */
-/* Readiness is computed, not asserted:                                */
-/*  - doneShare: share of in-release issues in a Done status category  */
-/*  - openBlockers: unresolved blockers, split into in-release vs      */
-/*    cross-project / out-of-release (the risky kind — owned by        */
-/*    another team, invisible on the release board)                    */
-/*  - risk: HIGH if any open cross-project blocker exists, MEDIUM if   */
-/*    any open in-release blocker exists, LOW otherwise.               */
-/* ------------------------------------------------------------------ */
-
-function computeReadiness(graph, versionId) {
-  const inRelease = graph.nodes.filter((n) => !n.outsideRelease);
-  const doneCount = inRelease.filter((n) => n.done).length;
-  const openBlockers = [];
-  for (const edge of graph.edges) {
-    const blocker = graph.nodes.find((n) => n.key === edge.from);
-    const blocked = graph.nodes.find((n) => n.key === edge.to);
-    if (!blocker || blocker.done) continue;
-    // Only blockers that hold back an in-release issue matter here.
-    if (blocked && !blocked.outsideRelease) {
-      openBlockers.push({
-        blockerKey: edge.from,
-        blockedKey: edge.to,
-        blockerStatus: blocker.status || 'unknown',
-        crossProject:
-          blocker.outsideRelease || blocker.projectKey !== blocked.projectKey,
-        blockerProject: blocker.projectKey || edge.from.split('-')[0],
-      });
-    }
-  }
-  const crossProject = openBlockers.filter((b) => b.crossProject);
-  const risk =
-    crossProject.length > 0 ? 'HIGH' : openBlockers.length > 0 ? 'MEDIUM' : 'LOW';
-  return {
-    versionId,
-    totalIssues: inRelease.length,
-    doneIssues: doneCount,
-    doneShare: inRelease.length ? doneCount / inRelease.length : 0,
-    openBlockers,
-    openBlockerCount: openBlockers.length,
-    crossProjectBlockerCount: crossProject.length,
-    risk,
-    ready: risk === 'LOW' && inRelease.length > 0 && doneCount === inRelease.length,
-  };
-}
-
-/* ------------------------------------------------------------------ */
 /* Resolvers                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -340,24 +279,20 @@ resolver.define('getIssueDependencies', async ({ payload }) => {
  * The core app never depends on this call succeeding.
  */
 resolver.define('getGraphContext', async ({ payload }) => {
-  const { accountIds } = payload;
-  try {
-    const result = await api.asUser().requestTeamworkGraph(
-      `query releaseBlockerOwners($accountIds: [ID!]) {
-        atlassianUsers(accountIds: $accountIds) {
-          accountId
-          displayName
-          assignedJiraWorkItems(first: 5) {
-            edges { node { key summary status { name } } }
-          }
+  const accountIds = [...new Set((Array.isArray(payload?.accountIds) ? payload.accountIds : [])
+    .filter((id) => typeof id === 'string' && id))].slice(0, 10);
+  return decodeGraphContext(() => api.asUser().requestTeamworkGraph(
+    `query releaseBlockerOwners($accountIds: [ID!]) {
+      atlassianUsers(accountIds: $accountIds) {
+        accountId
+        displayName
+        assignedJiraWorkItems(first: 5) {
+          edges { node { key summary status { name } } }
         }
-      }`,
-      { accountIds: (accountIds || []).slice(0, 10) },
-    );
-    return { graphAvailable: true, owners: result?.data?.atlassianUsers || [] };
-  } catch (err) {
-    return { graphAvailable: false, error: String(err?.message || err).slice(0, 200) };
-  }
+      }
+    }`,
+    { accountIds },
+  ), accountIds.length > 0);
 });
 
 /** Remember the last project/version the user looked at, per site. */

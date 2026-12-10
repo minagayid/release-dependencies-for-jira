@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
 import { api } from './api.js';
 import { layoutGraph, edgePath, NODE_WIDTH, NODE_HEIGHT } from './layout.js';
@@ -71,19 +71,22 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [seeding, setSeeding] = useState(false);
+  const readinessRequest = useRef(0);
 
   useEffect(() => {
     view.getContext().then(setContext).catch(() => setContext({}));
   }, []);
 
   const loadReadiness = useCallback(async (pKey, vId) => {
+    const request = ++readinessRequest.current;
     setLoading(true);
     setError(null);
+    setGraphContext(null);
     try {
       const result = await api.getReleaseReadiness(pKey, vId);
+      if (request !== readinessRequest.current) return;
       setData(result);
-      await api.saveSelection(pKey, vId);
-      // Teamwork Graph context: best-effort, never blocks the page.
+      void api.saveSelection(pKey, vId).catch(() => {});
       const ownerIds = [
         ...new Set(
           result.readiness.openBlockers
@@ -92,15 +95,22 @@ export default function App() {
         ),
       ];
       if (ownerIds.length > 0) {
-        setGraphContext(await api.getGraphContext(ownerIds));
-      } else {
-        setGraphContext(null);
+        setGraphContext({ pending: true });
+        void api.getGraphContext(ownerIds)
+          .then((owners) => {
+            if (request === readinessRequest.current) setGraphContext(owners);
+          })
+          .catch(() => {
+            if (request === readinessRequest.current) setGraphContext({ graphAvailable: false });
+          });
       }
     } catch (err) {
-      setError(err.message || String(err));
-      setData(null);
+      if (request === readinessRequest.current) {
+        setError(err.message || String(err));
+        setData(null);
+      }
     } finally {
-      setLoading(false);
+      if (request === readinessRequest.current) setLoading(false);
     }
   }, []);
 
@@ -137,14 +147,26 @@ export default function App() {
   }, [loadReadiness]);
 
   const onProjectChange = async (key) => {
+    const request = ++readinessRequest.current;
     setProjectKey(key);
     setData(null);
-    const vers = await api.getVersions(key);
-    setVersions(vers);
-    const vId = vers.find((v) => !v.released && !v.archived)?.id || vers[0]?.id;
-    if (vId) {
-      setVersionId(vId);
-      await loadReadiness(key, vId);
+    setVersions([]);
+    setVersionId('');
+    setError(null);
+    setLoading(true);
+    try {
+      const vers = await api.getVersions(key);
+      if (request !== readinessRequest.current) return;
+      setVersions(vers);
+      const vId = vers.find((v) => !v.released && !v.archived)?.id || vers[0]?.id;
+      if (vId) {
+        setVersionId(vId);
+        await loadReadiness(key, vId);
+      }
+    } catch (err) {
+      if (request === readinessRequest.current) setError(err.message || String(err));
+    } finally {
+      if (request === readinessRequest.current) setLoading(false);
     }
   };
 
@@ -294,6 +316,10 @@ export default function App() {
               <span className="stat-value">{data.readiness.crossProjectBlockerCount}</span>
               <span className="stat-label">cross-project blockers</span>
             </div>
+            <div className="stat">
+              <span className="stat-value">{data.readiness.outsideReleaseBlockerCount}</span>
+              <span className="stat-label">out-of-release blockers</span>
+            </div>
             <RiskBadge risk={data.readiness.risk} />
           </section>
 
@@ -320,7 +346,7 @@ export default function App() {
                       <td>{b.blockerKey}</td>
                       <td>{b.blockedKey}</td>
                       <td>{b.blockerStatus}</td>
-                      <td>{b.crossProject ? `Cross-project (${b.blockerProject})` : 'Same project'}</td>
+                      <td>{b.crossProject ? `Cross-project (${b.blockerProject})` : b.outsideRelease ? 'Same project, outside release' : 'Same project, in release'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -330,18 +356,24 @@ export default function App() {
 
           <section>
             <h2>Who owns the blockers</h2>
-            {graphContext?.graphAvailable ? (
+            {graphContext?.pending ? (
+              <p className="hint">Checking Teamwork Graph owner context…</p>
+            ) : graphContext?.graphAvailable ? (
               <ul>
                 {graphContext.owners.map((o) => (
                   <li key={o.accountId}>
-                    {o.displayName} — {o.assignedJiraWorkItems?.edges?.length || 0} other assigned items in flight
+                    {o.displayName}{Array.isArray(o.assignedJiraWorkItems?.edges) && (
+                      <> — {o.assignedJiraWorkItems.edges.length} assigned items returned (sample of up to 5)</>
+                    )}
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="hint">
-                Teamwork Graph context is not available on this site, so this panel shows Jira data only.
-                The release view above is unaffected.
+                {graphContext?.reason === 'no-visible-owners'
+                  ? 'Teamwork Graph returned no visible owners. This may reflect access or missing data.'
+                  : 'Teamwork Graph owner context is not available for this release.'}
+                {' '}The Jira release view above is unaffected.
               </p>
             )}
           </section>

@@ -14,8 +14,9 @@ release dates, because they never appear on the release board.
 ## What it does
 
 - **Release readiness** — % of in-release issues Done, open blocker count,
-  cross-project blocker count, and a risk rating (LOW / MEDIUM / HIGH).
-  HIGH means an unresolved blocker sits outside the release.
+  separate cross-project and out-of-release blocker counts, and a risk
+  rating (LOW / MEDIUM / HIGH). An unresolved external blocker keeps HIGH
+  risk even if it is in the same Jira project.
 - **Dependency graph** — an SVG graph of issues and their `Blocks` links,
   laid out left-to-right (blocker → blocked). Nodes outside the release
   are shown dashed, so cross-project dependencies are visible, not hidden.
@@ -54,7 +55,7 @@ Prerequisites: Node.js 22+, a free
 
 ```bash
 npm install
-forge register          # assigns the app id (do not invent one)
+## Only register if making a separate app, not for the existing submission.
 npm run build           # builds static/release-dependencies into build/
 forge deploy            # deploys to the development environment
 forge install           # pick your dev site; needs site admin
@@ -63,8 +64,7 @@ forge tunnel            # optional: live-reload during development
 
 The exact Teamwork Graph curated-query field names must be confirmed
 against the GraphQL explorer at
-`https://<your-site>.atlassian.net/gateway/api/graphql/twg` (see
-`PLAN.md`, Day 2). `getGraphContext` in `src/index.js` is written to
+`https://<your-site>.atlassian.net/gateway/api/graphql/twg` before claiming live verification. `getGraphContext` in `src/index.js` is written to
 fail soft if a field name changes — the app keeps working on Jira data.
 
 ## Install link for judges
@@ -100,8 +100,31 @@ Notes for judges installing the app:
 If the Teamwork Graph API is unavailable (for example, the installing
 org cannot grant graph scopes), the "Who owns the blockers" panel shows
 a short notice and everything else works unchanged. The fallback build
-— same code, graph scopes removed from `manifest.yml` — is a
-one-line change, documented in `PLAN.md` (Day 6, contingency).
+requires reviewing the distribution configuration and retesting on a separate site
+before a scope change or changing a bonus-prize claim.
+
+## Judge smoke test
+
+1. Open the exact YouTube demo while signed out, play several seconds, and
+   verify the duration and visibility. The Devpost rules require a publicly
+   visible video.
+2. Use the exact submitted installation link on a separate approved Jira
+   test organization. Have an authorized admin verify the installation and
+   open the project page as a normal Jira user. Record the production build
+   version tested and the date. Do not use a production organization.
+3. The built-in sample creates issues in one project. For the cross-project
+   case, use two disposable projects with a Blocks link from a separate
+   project to an unfinished issue in the selected release. A same-project
+   blocker outside the release should count only as out-of-release; a
+   different project should count as cross-project. Mark it Done and recheck.
+4. Verify one visible, assigned test issue via the documented Teamwork Graph
+   schema, then repeat when Graph context is unavailable. The Jira release
+   result must remain visible in both cases. Local fixtures do not prove
+   Graph permissions, schema, or judge installation.
+
+Run offline regression tests with `node --test test/*.test.mjs` and
+build the frontend with `npm run build`. Never put Forge CLI API tokens
+in the resolver, repository, or submission materials.
 
 ## Repo layout
 
