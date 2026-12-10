@@ -362,9 +362,11 @@ export default function App() {
               <ul>
                 {graphContext.owners.map((o) => (
                   <li key={o.accountId}>
-                    {o.displayName}{Array.isArray(o.assignedJiraWorkItems?.edges) && (
-                      <> — {o.assignedJiraWorkItems.edges.length} assigned items returned (sample of up to 5)</>
-                    )}
+                    {o.displayName}{!Array.isArray(o.visibleItems)
+                      ? ' — assignment context unavailable'
+                      : o.visibleItems.length === 0
+                        ? ' — no visible assignments returned'
+                        : ` — ${o.visibleItems.map((item) => item.key).join(', ')} (sample of up to 5 assigned items)`}
                   </li>
                 ))}
               </ul>

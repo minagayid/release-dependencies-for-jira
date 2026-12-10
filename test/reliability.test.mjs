@@ -5,7 +5,7 @@ import { collectSearchPages, computeReadiness, decodeGraphContext } from '../src
 const owner = { accountId: 'owner-test', displayName: 'Fixture owner' };
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const graphCases = [
-  ['known owner', () => response({ data: { atlassianUsers: [owner] } }), { graphAvailable: true, owners: [owner] }],
+  ['known owner', () => response({ data: { atlassianUsers: [owner] } }), { graphAvailable: true, owners: [{ ...owner, visibleItems: null }] }],
   ['empty visible data', () => response({ data: { atlassianUsers: [] } }), 'no-visible-owners'],
   ['GraphQL error', () => response({ errors: [{ message: 'not shown to viewer' }] }), 'graphql-error'],
   ['partial GraphQL error', () => response({ errors: [{}], data: { atlassianUsers: [owner] } }), 'graphql-error'],
@@ -60,4 +60,22 @@ test('completed dependencies do not hide unfinished release work', () => {
   assert.equal(computeReadiness({ nodes: [node('A-1'), doneDependency], edges }, 'v').ready, false);
   assert.equal(computeReadiness({ nodes: [node('A-1', false, true), doneDependency], edges }, 'v').ready, true);
   assert.equal(computeReadiness({ nodes: [], edges: [] }, 'v').ready, false);
+});
+
+test('missing or null assignment relation is not a zero count', async () => {
+  for (const value of [undefined, null, { edges: [{ node: {} }] }]) {
+    const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: value }] } };
+    const r = await decodeGraphContext(() => response(payload), true);
+    assert.equal(r.owners[0].visibleItems, null);
+  }
+});
+test('explicitly empty relation returns no visible assignments', async () => {
+  const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: { edges: [] } }] } };
+  assert.deepEqual((await decodeGraphContext(() => response(payload), true)).owners[0].visibleItems, []);
+});
+test('known assignment retains exact key and status without extra work item text', async () => {
+  const edges = [{ node: { key:'JUDGE-7', summary:'ignored fixture text', status: { name:'Open' } } }];
+  const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: { edges } }] } };
+  const r = await decodeGraphContext(() => response(payload), true);
+  assert.deepEqual(r.owners[0].visibleItems, [{ key:'JUDGE-7', status:'Open' }]);
 });

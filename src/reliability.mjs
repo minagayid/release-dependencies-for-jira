@@ -36,7 +36,16 @@ export async function decodeGraphContext(request, hasRequestedOwners) {
     if (owners.some((owner) => !owner?.accountId || typeof owner.displayName !== 'string')) {
       return unavailable('invalid-result');
     }
-    return { graphAvailable: true, owners };
+    return {
+      graphAvailable: true,
+      owners: owners.map(({ accountId, displayName, assignedJiraWorkItems }) => {
+        const edges = assignedJiraWorkItems?.edges;
+        const visibleItems = Array.isArray(edges) && edges.every(
+          (edge) => typeof edge?.node?.key === 'string' && edge.node.key.trim(),
+        ) ? edges.map(({ node }) => ({ key: node.key, status: node.status?.name || null })) : null;
+        return { accountId, displayName, visibleItems };
+      }),
+    };
   } catch {
     return unavailable('request-failed');
   }

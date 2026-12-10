@@ -287,7 +287,7 @@ resolver.define('getGraphContext', async ({ payload }) => {
         accountId
         displayName
         assignedJiraWorkItems(first: 5) {
-          edges { node { key summary status { name } } }
+          edges { node { key status { name } } }
         }
       }
     }`,
