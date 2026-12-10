@@ -62,10 +62,7 @@ forge install           # pick your dev site; needs site admin
 forge tunnel            # optional: live-reload during development
 ```
 
-The exact Teamwork Graph curated-query field names must be confirmed
-against the GraphQL explorer at
-`https://<your-site>.atlassian.net/gateway/api/graphql/twg` before claiming live verification. `getGraphContext` in `src/index.js` is written to
-fail soft if a field name changes — the app keeps working on Jira data.
+The Graph resolver uses Atlassian's [curated assignment query](https://developer.atlassian.com/platform/teamwork-graph/curated-queries/) with Jira assignee ARIs. Local tests validate the request and response contract. Verify a real assigned issue and organizational permissions in Jira before claiming live support.
 
 ## Install link for judges
 

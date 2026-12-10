@@ -21,31 +21,41 @@ export async function collectSearchPages(requestPage, { jql, fields, maxResults 
   return [...issues.values()];
 }
 
-export async function decodeGraphContext(request, hasRequestedOwners) {
+const ASSIGNED_FIELD = 'atlassianUserAssignedJiraWorkItems';
+
+export function buildAssignmentQuery(rawIds) {
+  const ids = [...new Set((Array.isArray(rawIds) ? rawIds : [])
+    .filter((id) => typeof id === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(id)))].slice(0, 10);
+  if (!ids.length) return null;
+  const names = ids.map((_, index) => `$user${index}: ID!`);
+  const variables = Object.fromEntries(ids.map((id, i) => [`user${i}`, `ari:cloud:identity::user/${id}`]));
+  const fields = ids.map((_, i) =>
+    `owner${i}: ${ASSIGNED_FIELD}(userId: $user${i}, first: 5) {
+      edges { node { ... on JiraWorkItem { key status { name } } } }
+    }`);
+  return { ids, variables, query: `query releaseBlockerAssignments(${names.join(', ')}) { ${fields.join(' ')} }` };
+}
+
+export async function decodeGraphContext(request, ids) {
   const unavailable = (reason) => ({ graphAvailable: false, reason, owners: [] });
-  if (!hasRequestedOwners) return unavailable('no-assignees');
+  if (!ids?.length) return unavailable('no-assignees');
   try {
     const response = await request();
     if (!response || typeof response.json !== 'function') return unavailable('invalid-response');
     if (!response.ok) return unavailable('http-error');
     const payload = await response.json();
     if (payload?.errors?.length) return unavailable('graphql-error');
-    const owners = payload?.data?.atlassianUsers;
-    if (!Array.isArray(owners)) return unavailable('invalid-result');
-    if (!owners.length) return unavailable('no-visible-owners');
-    if (owners.some((owner) => !owner?.accountId || typeof owner.displayName !== 'string')) {
+    if (!payload?.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
       return unavailable('invalid-result');
     }
-    return {
-      graphAvailable: true,
-      owners: owners.map(({ accountId, displayName, assignedJiraWorkItems }) => {
-        const edges = assignedJiraWorkItems?.edges;
-        const visibleItems = Array.isArray(edges) && edges.every(
-          (edge) => typeof edge?.node?.key === 'string' && edge.node.key.trim(),
-        ) ? edges.map(({ node }) => ({ key: node.key, status: node.status?.name || null })) : null;
-        return { accountId, displayName, visibleItems };
-      }),
-    };
+    const owners = ids.map((accountId, i) => {
+      const edges = payload.data[`owner${i}`]?.edges;
+      const visibleItems = Array.isArray(edges) && edges.every(
+        (edge) => typeof edge?.node?.key === 'string' && edge.node.key.trim(),
+      ) ? edges.map(({ node }) => ({ key: node.key, status: node.status?.name || null })) : null;
+      return { accountId, visibleItems };
+    });
+    return { graphAvailable: true, owners };
   } catch {
     return unavailable('request-failed');
   }

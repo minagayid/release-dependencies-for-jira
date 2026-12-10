@@ -1,28 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectSearchPages, computeReadiness, decodeGraphContext } from '../src/reliability.mjs';
+import { buildAssignmentQuery, collectSearchPages, computeReadiness, decodeGraphContext } from '../src/reliability.mjs';
 
-const owner = { accountId: 'owner-test', displayName: 'Fixture owner' };
+const ids = ['owner-test'];
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const graphCases = [
-  ['known owner', () => response({ data: { atlassianUsers: [owner] } }), { graphAvailable: true, owners: [{ ...owner, visibleItems: null }] }],
-  ['empty visible data', () => response({ data: { atlassianUsers: [] } }), 'no-visible-owners'],
+  ['explicit empty connection', () => response({ data: { owner0: { edges: [] } } }), { graphAvailable: true, owners: [{ accountId: 'owner-test', visibleItems: [] }] }],
   ['GraphQL error', () => response({ errors: [{ message: 'not shown to viewer' }] }), 'graphql-error'],
-  ['partial GraphQL error', () => response({ errors: [{}], data: { atlassianUsers: [owner] } }), 'graphql-error'],
+  ['partial GraphQL error', () => response({ errors: [{}], data: { owner0: { edges: [] } } }), 'graphql-error'],
   ['HTTP forbidden', () => response({}, 403), 'http-error'],
-  ['missing result', () => response({ data: {} }), 'invalid-result'],
-  ['identity missing from result', () => response({ data: { atlassianUsers: [{}] } }), 'invalid-result'],
+  ['missing data', () => response({}), 'invalid-result'],
+  ['invalid data container', () => response({ data: [] }), 'invalid-result'],
   ['invalid JSON', () => new Response('invalid'), 'request-failed'],
   ['request throws', () => { throw new Error('not shown to viewer'); }, 'request-failed'],
 ];
 for (const [label, request, expected] of graphCases) test(label, async () => {
-  assert.deepEqual(await decodeGraphContext(request, true),
+  assert.deepEqual(await decodeGraphContext(request, ids),
     typeof expected === 'string' ? { graphAvailable: false, reason: expected, owners: [] } : expected);
 });
 test('skip Graph request without assignees', async () => {
   let requests = 0;
-  assert.equal((await decodeGraphContext(() => { requests++; }, false)).reason, 'no-assignees');
+  assert.equal((await decodeGraphContext(() => { requests++; }, [])).reason, 'no-assignees');
   assert.equal(requests, 0);
+});
+test('official assignment field, typed ARI variables, bounded breadth', () => {
+  const input = buildAssignmentQuery(['712020:sample', '712020:sample', 'bad/id', ...Array.from({length: 15}, (_, i) => 'jira-' + i)]);
+  assert.equal(input.ids.length, 10);
+  assert.equal(input.variables.user0, 'ari:cloud:identity::user/712020:sample');
+  assert.match(input.query, /owner0: atlassianUserAssignedJiraWorkItems\(userId: \$user0, first: 5\)/);
+  assert.match(input.query, /\.\.\. on JiraWorkItem/);
+  assert.doesNotMatch(input.query, /712020:sample|bad\/id|owner10:/);
 });
 test('cursor pagination, first request has no offset, duplicate rows collapsed', async () => {
   const seen = [];
@@ -64,18 +71,15 @@ test('completed dependencies do not hide unfinished release work', () => {
 
 test('missing or null assignment relation is not a zero count', async () => {
   for (const value of [undefined, null, { edges: [{ node: {} }] }]) {
-    const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: value }] } };
-    const r = await decodeGraphContext(() => response(payload), true);
+    const r = await decodeGraphContext(() => response({ data: { owner0: value } }), ids);
     assert.equal(r.owners[0].visibleItems, null);
   }
 });
-test('explicitly empty relation returns no visible assignments', async () => {
-  const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: { edges: [] } }] } };
-  assert.deepEqual((await decodeGraphContext(() => response(payload), true)).owners[0].visibleItems, []);
-});
-test('known assignment retains exact key and status without extra work item text', async () => {
+test('known assignment retains exact key, does not confuse missing second owner with empty', async () => {
   const edges = [{ node: { key:'JUDGE-7', summary:'ignored fixture text', status: { name:'Open' } } }];
-  const payload = { data: { atlassianUsers: [{ ...owner, assignedJiraWorkItems: { edges } }] } };
-  const r = await decodeGraphContext(() => response(payload), true);
-  assert.deepEqual(r.owners[0].visibleItems, [{ key:'JUDGE-7', status:'Open' }]);
+  const r = await decodeGraphContext(() => response({ data: { owner0: { edges } } }), ['owner-test','owner-2']);
+  assert.deepEqual(r.owners, [
+    { accountId:'owner-test', visibleItems:[{ key:'JUDGE-7', status:'Open' }] },
+    { accountId:'owner-2', visibleItems:null },
+  ]);
 });

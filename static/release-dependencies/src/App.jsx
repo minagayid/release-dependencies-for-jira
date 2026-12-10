@@ -362,7 +362,7 @@ export default function App() {
               <ul>
                 {graphContext.owners.map((o) => (
                   <li key={o.accountId}>
-                    {o.displayName}{!Array.isArray(o.visibleItems)
+                    {data.graph.nodes.find((node) => node.assignee?.accountId === o.accountId)?.assignee?.displayName || 'Jira assignee'}{!Array.isArray(o.visibleItems)
                       ? ' — assignment context unavailable'
                       : o.visibleItems.length === 0
                         ? ' — no visible assignments returned'
@@ -372,9 +372,7 @@ export default function App() {
               </ul>
             ) : (
               <p className="hint">
-                {graphContext?.reason === 'no-visible-owners'
-                  ? 'Teamwork Graph returned no visible owners. This may reflect access or missing data.'
-                  : 'Teamwork Graph owner context is not available for this release.'}
+                Teamwork Graph owner context is not available for this release.
                 {' '}The Jira release view above is unaffected.
               </p>
             )}

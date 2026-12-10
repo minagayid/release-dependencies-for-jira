@@ -13,7 +13,7 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { collectSearchPages, computeReadiness, decodeGraphContext } from './reliability.mjs';
+import { buildAssignmentQuery, collectSearchPages, computeReadiness, decodeGraphContext } from './reliability.mjs';
 
 const resolver = new Resolver();
 
@@ -272,27 +272,17 @@ resolver.define('getIssueDependencies', async ({ payload }) => {
  * else they are carrying — so a release manager sees the human side of
  * a blocked release, not just ticket keys.
  *
- * The exact curated-query field/argument names must be confirmed against
- * the GraphQL explorer on the dev site during the build (see PLAN.md,
- * Day 2). Any failure here is caught and reported as
+ * Use the published curated query; verify its behavior on an approved
+ * test site before claiming a live integration. Failures are reported as
  * `graphAvailable: false`; the caller falls back to Jira-only data.
  * The core app never depends on this call succeeding.
  */
 resolver.define('getGraphContext', async ({ payload }) => {
-  const accountIds = [...new Set((Array.isArray(payload?.accountIds) ? payload.accountIds : [])
-    .filter((id) => typeof id === 'string' && id))].slice(0, 10);
-  return decodeGraphContext(() => api.asUser().requestTeamworkGraph(
-    `query releaseBlockerOwners($accountIds: [ID!]) {
-      atlassianUsers(accountIds: $accountIds) {
-        accountId
-        displayName
-        assignedJiraWorkItems(first: 5) {
-          edges { node { key status { name } } }
-        }
-      }
-    }`,
-    { accountIds },
-  ), accountIds.length > 0);
+  const input = buildAssignmentQuery(payload?.accountIds);
+  return decodeGraphContext(
+    () => api.asUser().requestTeamworkGraph(input.query, input.variables),
+    input?.ids,
+  );
 });
 
 /** Remember the last project/version the user looked at, per site. */
