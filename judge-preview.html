@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Release Dependencies | Codegeist review</title>
+<style>
+body{font:16px/1.55 system-ui,sans-serif;background:#f1f5fa;color:#15223a;margin:0}main{max-width:880px;margin:auto;padding:32px 20px}h1{font-size:clamp(2rem,7vw,3.4rem);line-height:1.1;margin:.25em 0}.tag{color:#184daa;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:.9rem}.note,section{padding:18px 22px;background:white;border-radius:12px;border:1px solid #c8d7eb;margin:16px 0}.note{background:#e7f1ff}label{display:block;font-weight:650}select{font:inherit;padding:.55rem;max-width:100%;margin:6px 0 13px}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}dl div{background:#edf4fd;padding:12px;border-radius:8px}dd{margin:0;font-size:1.55rem;font-weight:800}dt{font-size:.92rem}a{color:#17428f}h2{margin:.15em 0}.row{display:flex;column-gap:34px;flex-wrap:wrap}code{white-space:nowrap}
+</style>
+<main><div class="tag">Codegeist • Independent review preview</div><h1>Release Dependencies for Jira</h1><p>Try the release-readiness logic from the candidate branch without a Jira account.</p><p class="note"><strong>Synthetic test data only.</strong> This preview does not connect to Jira or Teamwork Graph, install an app or update the submitted Forge deployment. Graph responses below are local fixtures, not proof of live integration.</p>
+<section><h2>Test a release</h2><div class="row"><div><label for="scenario">Release scenario</label><select id="scenario"><option value="demo">1 of 3 tasks done</option><option value="external">All tasks done; external blocker open</option><option value="ready">All tasks and blockers done</option><option value="same">Same-project blocker outside the release</option></select></div><div><label for="graph">Teamwork Graph scenario</label><select id="graph"><option value="assigned">Fixture: visible assignments</option><option value="empty">Fixture: no visible assignments</option><option value="unavailable">Fixture: unavailable response</option></select></div></div>
+<dl aria-live="polite"><div><dt>Release tasks done</dt><dd id="pct">…</dd></div><div><dt>Open blockers</dt><dd id="open">…</dd></div><div><dt>Cross-project blockers</dt><dd id="cross">…</dd></div><div><dt>Out-of-release blockers</dt><dd id="outside">…</dd></div></dl><p><strong id="verdict" aria-live="polite"></strong></p><ul id="edges"></ul></section>
+<section><h2>Assignee context</h2><p id="context" aria-live="polite"></p></section>
+<p><a href="https://github.com/minagayid/release-dependencies-for-jira/pull/1">Candidate source and regression tests</a> · <a href="https://devpost.com/software/release-dependencies-for-jira">Official Codegeist entry</a></p>
+<noscript>Enable JavaScript to try the scenarios.</noscript></main><script>
+"Use strict";
+async function collectSearchPages(requestPage, { jql, fields, maxResults = 100 }) {
+  const issues = new Map();
+  const tokens = new Set();
+  let nextPageToken;
+  do {
+    const page = await requestPage({ jql, fields, maxResults, ...(nextPageToken ? { nextPageToken } : {}) });
+    if (!Array.isArray(page?.issues) || page.issues.some((issue) => !issue?.key)) {
+      throw new Error('Jira returned an invalid issue-search page.');
+    }
+    for (const issue of page.issues) issues.set(issue.key, issue);
+    if (page.isLast === true) break;
+    const token = page.nextPageToken;
+    if (typeof token !== 'string' || !token) {
+      if (page.isLast === false) throw new Error('Jira returned an incomplete issue-search page.');
+      break;
+    }
+    if (tokens.has(token) || tokens.size >= 100) throw new Error('Jira search could not complete pagination.');
+    tokens.add(token);
+    nextPageToken = token;
+  } while (nextPageToken);
+  return [...issues.values()];
+}
+
+const ASSIGNED_FIELD = 'atlassianUserAssignedJiraWorkItems';
+
+function buildAssignmentQuery(rawIds) {
+  const ids = [...new Set((Array.isArray(rawIds) ? rawIds : [])
+    .filter((id) => typeof id === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(id)))].slice(0, 10);
+  if (!ids.length) return null;
+  const names = ids.map((_, index) => `$user${index}: ID!`);
+  const variables = Object.fromEntries(ids.map((id, i) => [`user${i}`, `ari:cloud:identity::user/${id}`]));
+  const fields = ids.map((_, i) =>
+    `owner${i}: ${ASSIGNED_FIELD}(userId: $user${i}, first: 5) {
+      edges { node { ... on JiraWorkItem { key status { name } } } }
+    }`);
+  return { ids, variables, query: `query releaseBlockerAssignments(${names.join(', ')}) { ${fields.join(' ')} }` };
+}
+
+async function decodeGraphContext(request, ids) {
+  const unavailable = (reason) => ({ graphAvailable: false, reason, owners: [] });
+  if (!ids?.length) return unavailable('no-assignees');
+  try {
+    const response = await request();
+    if (!response || typeof response.json !== 'function') return unavailable('invalid-response');
+    if (!response.ok) return unavailable('http-error');
+    const payload = await response.json();
+    if (payload?.errors?.length) return unavailable('graphql-error');
+    if (!payload?.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
+      return unavailable('invalid-result');
+    }
+    const owners = ids.map((accountId, i) => {
+      const edges = payload.data[`owner${i}`]?.edges;
+      const visibleItems = Array.isArray(edges) && edges.every(
+        (edge) => typeof edge?.node?.key === 'string' && edge.node.key.trim(),
+      ) ? edges.map(({ node }) => ({ key: node.key, status: node.status?.name || null })) : null;
+      return { accountId, visibleItems };
+    });
+    if (!owners.some(({ visibleItems }) => Array.isArray(visibleItems))) return unavailable('no-visible-relations');
+    return { graphAvailable: true, owners };
+  } catch {
+    return unavailable('request-failed');
+  }
+}
+
+function computeReadiness(graph, versionId) {
+  const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
+  const inRelease = graph.nodes.filter((node) => !node.outsideRelease);
+  const doneCount = inRelease.filter((node) => node.done).length;
+  const openBlockers = [];
+  for (const edge of graph.edges) {
+    const blocker = byKey.get(edge.from);
+    const blocked = byKey.get(edge.to);
+    if (!blocker || blocker.done || !blocked || blocked.outsideRelease) continue;
+    const blockerProject = blocker.projectKey || edge.from.split('-')[0];
+    openBlockers.push({
+      blockerKey: edge.from, blockedKey: edge.to,
+      blockerStatus: blocker.status || 'unknown', blockerProject,
+      crossProject: blockerProject !== (blocked.projectKey || edge.to.split('-')[0]),
+      outsideRelease: Boolean(blocker.outsideRelease),
+    });
+  }
+  const count = (predicate) => new Set(openBlockers.filter(predicate).map((b) => b.blockerKey)).size;
+  const crossProjectBlockerCount = count((b) => b.crossProject);
+  const outsideReleaseBlockerCount = count((b) => b.outsideRelease);
+  const risk = crossProjectBlockerCount || outsideReleaseBlockerCount ? 'HIGH' : openBlockers.length ? 'MEDIUM' : 'LOW';
+  return {
+    versionId, totalIssues: inRelease.length, doneIssues: doneCount,
+    doneShare: inRelease.length ? doneCount / inRelease.length : 0,
+    openBlockers, openBlockerCount: count(() => true),
+    crossProjectBlockerCount, outsideReleaseBlockerCount, risk,
+    ready: risk === 'LOW' && inRelease.length > 0 && doneCount === inRelease.length,
+  };
+}
+
+function report(mode) {
+  const release = ['DEMO-1','DEMO-2','DEMO-3'];
+  const blocker = mode === 'same' ? 'DEMO-9' : 'OPS-1';
+  const done = mode === 'demo' || mode === 'same' ? ['DEMO-3'] : release;
+  const nodes = [...release.map(key => ({key, done:done.includes(key), status:done.includes(key)?'Done':'Open'})),
+    {key:blocker, outsideRelease:true, done:mode==='ready', status:mode==='ready'?'Done':'Open'}];
+  const edges = [{from:blocker,to:'DEMO-1'},{from:'DEMO-1',to:'DEMO-2'},{from:'DEMO-2',to:'DEMO-3'}];
+  return computeReadiness({nodes,edges},'synthetic');
+}
+async function graphFixture(mode) {
+  const node = {key:'OPS-4',status:{name:'Open'}};
+  const fixtures = {assigned:{data:{owner0:{edges:[{node}]}}},empty:{data:{owner0:{edges:[]}}},unavailable:{data:{owner0:null}}};
+  return decodeGraphContext(() => Promise.resolve(new Response(JSON.stringify(fixtures[mode] ?? {}))), ['fixture-user']);
+}
+if (typeof document !== 'undefined') {
+  const e = id => document.getElementById(id);
+  let generation=0;
+  async function paint() {
+    const current=++generation;
+    const r = report(e('scenario').value);
+    for (const [k,v] of Object.entries({pct:Math.round(r.doneShare*100)+'%',open:r.openBlockerCount,cross:r.crossProjectBlockerCount,outside:r.outsideReleaseBlockerCount,verdict:r.ready?'Ready':(r.risk==='HIGH'?'Not ready: high risk':'Not ready')})) e(k).textContent=v;
+    e('edges').replaceChildren(...r.openBlockers.map(x=>{const li=document.createElement('li');li.textContent=x.blockerKey+' blocks '+x.blockedKey;return li;}));
+    const g = await graphFixture(e('graph').value);
+    if (generation!==current) return;
+    e('context').textContent = !r.openBlockerCount ? 'No open blockers to look up.' : !g.graphAvailable ? 'Fixture: assignee context unavailable. The release report is unaffected.' : g.owners[0].visibleItems.length ? 'Fixture: open assignment OPS-4 was returned.' : 'Fixture: the lookup succeeded and found no visible assignments.';
+  }
+  for (const id of ['scenario','graph']) e(id).addEventListener('change',paint);
+  paint();
+}
+</script></html>
+
