@@ -72,7 +72,7 @@ test('completed dependencies do not hide unfinished release work', () => {
 test('missing or null assignment relation is not a zero count', async () => {
   for (const value of [undefined, null, { edges: [{ node: {} }] }]) {
     const r = await decodeGraphContext(() => response({ data: { owner0: value } }), ids);
-    assert.equal(r.owners[0].visibleItems, null);
+    assert.deepEqual(r, { graphAvailable: false, reason: 'no-visible-relations', owners: [] });
   }
 });
 test('known assignment retains exact key, does not confuse missing second owner with empty', async () => {
@@ -82,4 +82,19 @@ test('known assignment retains exact key, does not confuse missing second owner 
     { accountId:'owner-test', visibleItems:[{ key:'JUDGE-7', status:'Open' }] },
     { accountId:'owner-2', visibleItems:null },
   ]);
+});
+
+test('demo moves from 33% and high risk to ready only after the real prerequisites are done', () => {
+  const release = ['RT-1', 'RT-2', 'RT-3'];
+  const edges = [{ from:'KAN-1', to:'RT-1' }, { from:'RT-1', to:'RT-2' }, { from:'RT-2', to:'RT-3' }];
+  const report = (done) => computeReadiness({ nodes: [
+    ...release.map((key) => node(key, false, done.includes(key))),
+    node('KAN-1', true, done.includes('KAN-1')),
+  ], edges }, 'demo');
+  const initial = report(['RT-3']);
+  assert.deepEqual([Math.round(initial.doneShare * 100), initial.crossProjectBlockerCount, initial.openBlockerCount, initial.ready], [33, 1, 3, false]);
+  const releasedInternally = report(release);
+  assert.deepEqual([releasedInternally.doneShare, releasedInternally.risk, releasedInternally.ready], [1, 'HIGH', false]);
+  const allDone = report([...release, 'KAN-1']);
+  assert.deepEqual([allDone.doneShare, allDone.openBlockerCount, allDone.risk, allDone.ready], [1, 0, 'LOW', true]);
 });
