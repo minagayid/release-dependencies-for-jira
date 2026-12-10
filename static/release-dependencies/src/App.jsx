@@ -103,6 +103,8 @@ export default function App() {
           .catch(() => {
             if (request === readinessRequest.current) setGraphContext({ graphAvailable: false });
           });
+      } else {
+        setGraphContext({ graphAvailable: false, reason: 'no-assignees' });
       }
     } catch (err) {
       if (request === readinessRequest.current) {
@@ -356,7 +358,11 @@ export default function App() {
 
           <section>
             <h2>Who owns the blockers</h2>
-            {graphContext?.pending ? (
+            {data.readiness.openBlockerCount === 0 ? (
+              <p className="hint">There are no open release blockers to look up.</p>
+            ) : graphContext?.reason === 'no-assignees' ? (
+              <p className="hint">No assignee is visible in Jira for these blockers. No Teamwork Graph lookup was needed.</p>
+            ) : graphContext?.pending ? (
               <p className="hint">Checking Teamwork Graph owner context…</p>
             ) : graphContext?.graphAvailable ? (
               <ul>
