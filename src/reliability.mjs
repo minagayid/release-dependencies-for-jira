@@ -64,13 +64,17 @@ export async function decodeGraphContext(request, ids) {
 
 export function computeReadiness(graph, versionId) {
   const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
-  const inRelease = graph.nodes.filter((node) => !node.outsideRelease);
+  const inRelease = [...byKey.values()].filter((node) => !node.outsideRelease);
   const doneCount = inRelease.filter((node) => node.done).length;
   const openBlockers = [];
+  const links = new Set();
   for (const edge of graph.edges) {
     const blocker = byKey.get(edge.from);
     const blocked = byKey.get(edge.to);
     if (!blocker || blocker.done || !blocked || blocked.outsideRelease) continue;
+    const link = JSON.stringify([edge.from, edge.to]);
+    if (links.has(link)) continue;
+    links.add(link);
     const blockerProject = blocker.projectKey || edge.from.split('-')[0];
     openBlockers.push({
       blockerKey: edge.from, blockedKey: edge.to,
@@ -82,7 +86,7 @@ export function computeReadiness(graph, versionId) {
   const count = (predicate) => new Set(openBlockers.filter(predicate).map((b) => b.blockerKey)).size;
   const crossProjectBlockerCount = count((b) => b.crossProject);
   const outsideReleaseBlockerCount = count((b) => b.outsideRelease);
-  const risk = crossProjectBlockerCount || outsideReleaseBlockerCount ? 'HIGH' : openBlockers.length ? 'MEDIUM' : 'LOW';
+  const risk = !inRelease.length ? 'EMPTY' : crossProjectBlockerCount || outsideReleaseBlockerCount ? 'HIGH' : openBlockers.length ? 'MEDIUM' : 'LOW';
   return {
     versionId, totalIssues: inRelease.length, doneIssues: doneCount,
     doneShare: inRelease.length ? doneCount / inRelease.length : 0,
