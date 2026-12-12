@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
+import { loadOwners } from './owners.mjs';
 import { api } from './api.js';
 import { layoutGraph, edgePath, NODE_WIDTH, NODE_HEIGHT } from './layout.js';
 
-const RISK_LABEL = { HIGH: 'Blocked — at risk', MEDIUM: 'Blocked', LOW: 'On track' };
+const RISK_LABEL = { EMPTY: 'No release work', HIGH: 'Blocked — at risk', MEDIUM: 'Blocked', LOW: 'On track' };
 
 function RiskBadge({ risk }) {
   return <span className={`risk risk-${risk.toLowerCase()}`}>{RISK_LABEL[risk]}</span>;
@@ -87,25 +88,10 @@ export default function App() {
       if (request !== readinessRequest.current) return;
       setData(result);
       void api.saveSelection(pKey, vId).catch(() => {});
-      const ownerIds = [
-        ...new Set(
-          result.readiness.openBlockers
-            .map((b) => result.graph.nodes.find((n) => n.key === b.blockerKey)?.assignee?.accountId)
-            .filter(Boolean),
-        ),
-      ];
-      if (ownerIds.length > 0) {
-        setGraphContext({ pending: true });
-        void api.getGraphContext(ownerIds)
-          .then((owners) => {
-            if (request === readinessRequest.current) setGraphContext(owners);
-          })
-          .catch(() => {
-            if (request === readinessRequest.current) setGraphContext({ graphAvailable: false });
-          });
-      } else {
-        setGraphContext({ graphAvailable: false, reason: 'no-assignees' });
-      }
+      setGraphContext({ pending: true });
+      void loadOwners(result, api.getGraphContext).then(owners => {
+        if (request === readinessRequest.current) setGraphContext(owners);
+      });
     } catch (err) {
       if (request === readinessRequest.current) {
         setError(err.message || String(err));
@@ -120,9 +106,9 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [projList, saved] = await Promise.all([api.getProjects(), api.getSavedSelection()]);
+        const [projList, saved] = await Promise.all([api.getProjects(), api.getSavedSelection().catch(() => null)]);
         setProjects(projList);
-        const first = saved?.projectKey || projList[0]?.key;
+        const first = projList.find(p => p.key === saved?.projectKey)?.key || projList[0]?.key;
         if (!first) {
           setLoading(false);
           return;
@@ -132,7 +118,7 @@ export default function App() {
         setVersions(vers);
         // The saved version may have been deleted since last time; fall
         // back to the first open version instead of 404ing on it.
-        let vId = saved?.versionId;
+        let vId = first === saved?.projectKey ? saved.versionId : undefined;
         if (vId && !vers.some((v) => String(v.id) === String(vId))) vId = undefined;
         vId = vId || vers.find((v) => !v.released && !v.archived)?.id || vers[0]?.id;
         if (vId) {
@@ -294,7 +280,7 @@ export default function App() {
             ))}
           </select>
         </label>
-        {versions.length === 0 && projectKey && (
+        {!loading && !error && versions.length === 0 && projectKey && (
           <button onClick={onSeed} disabled={seeding}>
             {seeding ? 'Creating sample release…' : 'Load a sample release'}
           </button>
@@ -303,7 +289,10 @@ export default function App() {
 
       {loading && <p>Loading release data…</p>}
 
-      {!loading && data && (
+      {!loading && data && data.readiness.totalIssues === 0 && (
+        <p role="status">No issues are visible in this release. Choose another version or check Jira access.</p>
+      )}
+      {!loading && data && data.readiness.totalIssues > 0 && (
         <>
           <section className="summary">
             <div className="stat">
