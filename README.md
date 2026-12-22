@@ -1,5 +1,7 @@
 # Release Dependencies for Jira
 
+[Explore dependencies](#what-it-does) · [Set up Forge](#setup-free-tier-only) · [Try the judge walkthrough](#judge-smoke-test)
+
 A Forge app for **Codegeist 2026** (category: **Apps for Software Teams**;
 bonus prize entered: **Best apps with Teamwork Graph integration**).
 
