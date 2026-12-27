@@ -13,6 +13,10 @@ most importantly — the blockers that live **outside** the release, in other
 projects, owned by other teams. Those are the ones that silently kill
 release dates, because they never appear on the release board.
 
+![Release Dependencies quick reference showing how to trace an external blocker](docs/previews/quick-reference.jpg)
+
+*Quick reference · Save [the interactive guide](docs/previews/guide.html) and open it locally to copy the example. Follow the setup steps below first.*
+
 ## Trace a blocker across releases
 
 ```mermaid

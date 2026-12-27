@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release Dependencies · Quick reference</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e192a;color:white;font-family:Arial,sans-serif;--accent:#a8bdff}
+main{max-width:1280px;margin:auto;padding:38px 5% 32px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #324155;padding-bottom:23px}strong{font-size:25px;letter-spacing:-.6px}a{color:var(--accent);text-decoration:none;border-bottom:1px solid}header a{font-size:18px}b{color:var(--accent);letter-spacing:2.8px;font-size:15px;text-transform:uppercase}
+h1{font-size:46px;margin:10px 0 23px;letter-spacing:-1.4px;line-height:1.12}section{padding:28px 0 0}
+.example{display:flex;align-items:center;justify-content:space-between;border-left:4px solid var(--accent);padding:20px 23px;background:#1b2b42;border-radius:4px 12px 12px 4px}
+code{font:21px/1.45 'DejaVu Sans Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+button{font:bold 16px Arial;background:var(--accent);color:#0e192a;border:0;border-radius:7px;margin-left:20px;padding:11px 18px;cursor:pointer}
+ol{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;padding:0;margin:32px 0 24px;list-style:none}
+li{font-size:21px;font-weight:bold;border-top:2px solid #415369;padding-top:17px}span{display:inline-block;color:var(--accent);font:18px monospace;margin-right:12px}
+p{color:#c0cfe2;line-height:1.45;font-size:20px;max-width:94%;margin:0}
+@media(max-width:760px){ol{grid-template-columns:1fr}main{padding:24px}h1{font-size:34px}header,.example{display:block}strong{display:block;margin-bottom:12px}button{margin:14px 0 0}code{font-size:16px}p{font-size:18px}}
+</style></head>
+<body><main>
+<header><strong>Release Dependencies</strong><a href="https://github.com/minagayid/release-dependencies-for-jira#readme">Setup and usage</a></header>
+<section><b>Quick reference &nbsp; / &nbsp; Jira test fixture</b><h1>Trace an external blocker</h1>
+<div class="example"><code id="sample">DEMO-8  blocks  APP-12</code><button type="button" aria-label="Copy example">Copy</button></div>
+<ol><li><span>01</span>Select release</li><li><span>02</span>Find APP-12</li><li><span>03</span>Inspect DEMO-8</li></ol><p>Place APP-12 in a test release and keep DEMO-8 outside it. Check that the graph flags the external dependency.</p></section>
+</main>
+<script>
+const button = document.querySelector('button');
+const code = document.querySelector('code');
+button.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(code.textContent); button.textContent = 'Copied'; }
+  catch { const range = document.createRange(); range.selectNodeContents(code); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); button.textContent = 'Selected'; }
+  setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+});
+</script></body></html>
