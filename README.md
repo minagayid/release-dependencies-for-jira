@@ -13,6 +13,18 @@ most importantly — the blockers that live **outside** the release, in other
 projects, owned by other teams. Those are the ones that silently kill
 release dates, because they never appear on the release board.
 
+## Trace a blocker across releases
+
+```mermaid
+flowchart LR
+    A["Example release"] --> B["Issue links"] --> C["Internal work"]
+    B --> D["External blocker"]
+    style A fill:#16324f,stroke:#16324f,color:#fff
+    style C fill:#d1fae5,stroke:#0f766e,color:#134e4a
+```
+
+In a test project, assign issue A to a release. Link issue B outside that release so B blocks A. Open the release graph and check that B appears as an external dependency. Reverse the link if the direction is wrong in the test fixture.
+
 ## What it does
 
 - **Release readiness** — % of in-release issues Done, open blocker count,
