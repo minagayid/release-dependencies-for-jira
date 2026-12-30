@@ -12,6 +12,7 @@
   "name": "release-dependencies-for-jira",
   "private": true,
   "scripts": {
+    "test": "node --test test/*.test.mjs",
     "build": "npm run build --workspace=static/release-dependencies",
     "deploy": "forge deploy",
     "tunnel": "forge tunnel",

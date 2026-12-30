@@ -72,9 +72,17 @@ Prerequisites: Node.js 22+, a free
 (`npm install -g @forge/cli`).
 
 ```bash
-npm install
-## Only register if making a separate app, not for the existing submission.
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
 npm run build           # builds static/release-dependencies into build/
+```
+
+The checks above run locally. Stop here for a code review. To try the app on
+your own development site, use a separate Forge registration and confirm
+the app ID and target site before deploying. Keep the submission's registration
+unchanged.
+
+```bash
 forge deploy            # deploys to the development environment
 forge install           # pick your dev site; needs site admin
 forge tunnel            # optional: live-reload during development
@@ -137,7 +145,7 @@ before a scope change or changing a bonus-prize claim.
    result must remain visible in both cases. Local fixtures do not prove
    Graph permissions, schema, or judge installation.
 
-Run offline regression tests with `node --test test/*.test.mjs` and
+Run offline regression tests with `npm test` and
 build the frontend with `npm run build`. Never put Forge CLI API tokens
 in the resolver, repository, or submission materials.
 
